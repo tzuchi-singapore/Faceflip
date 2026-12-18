@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FaceFlip AI model test</title>
+<style>body{font:15px system-ui;background:#111;color:#eee;padding:12px}button{padding:10px 14px;margin:4px;font-size:15px}canvas{max-width:49%;border:1px solid #333}#log{white-space:pre-wrap;font-size:13px;color:#aaa}</style></head><body>
+<h3>FaceFlip — real AI model test (no face tracker needed)</h3>
+<button onclick="run('inswapper_128_fp16',false)">InSwapper</button><button onclick="run('inswapper_128_fp16',true)">InSwapper + GPEN</button>
+<button onclick="run('hyperswap_1b_256',false)">HyperSwap 1B</button><button onclick="run('hyperswap_1b_256',true)">HyperSwap 1B + GPEN</button>
+<div id="st"></div><div id="log"></div><div><canvas id="a"></canvas><canvas id="b"></canvas></div><div><canvas id="za"></canvas><canvas id="zb"></canvas></div>
+<script>window.FF_BASE='../';</script><script src="../ai.js"></script>
+<script>
+const log=t=>{document.getElementById('log').textContent+=t+'\n'};
+const img=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=u});
+async function run(model,enh){
+  try{
+  const L=await (await fetch('landmarks.json')).json(),photo=await img('face_used.png'),frame=await img('frame.png');
+  const t0=performance.now();
+  const ep=await AI.start({model,enhance:enh},(t,p)=>document.getElementById('st').textContent=t+' '+Math.round(p*100)+'%');
+  log(`${model}${enh?' +GPEN':''}: engine ${ep}, load ${((performance.now()-t0)/1000).toFixed(1)}s`);
+  await AI.setSource(photo,L.src,L.sw,L.sh);
+  const e=AI.st.srcEmbedding;let n=0;for(const v of e)n+=v*v;log('identity vector norm '+Math.sqrt(n).toFixed(2)+' first '+Array.from(e.slice(0,3)).map(v=>v.toFixed(3)));
+  const A=document.getElementById('a'),B=document.getElementById('b');A.width=B.width=L.W;A.height=B.height=L.H;
+  A.getContext('2d').drawImage(frame,0,0);const bx=B.getContext('2d');bx.drawImage(frame,0,0);
+  const t1=performance.now();await AI.swapFace(bx,frame,L.tgt,L.W,L.H,{enhance:enh?0.8:0,blur:0.3,ring:L.ring,opacity:1});
+  log('swap time per face: '+((performance.now()-t1)/1000).toFixed(2)+'s');
+  // zoom on face
+  let x0=1,y0=1,x1=0,y1=0;for(let i=0;i<468;i++){x0=Math.min(x0,L.tgt[2*i]);x1=Math.max(x1,L.tgt[2*i]);y0=Math.min(y0,L.tgt[2*i+1]);y1=Math.max(y1,L.tgt[2*i+1])}
+  const s=Math.max(x1-x0,y1-y0)*1.5,cx=(x0+x1)/2-s/2,cy=(y0+y1)/2-s/2;
+  for(const [src,id] of [[A,'za'],[B,'zb']]){const z=document.getElementById(id);z.width=z.height=400;z.getContext('2d').drawImage(src,cx*L.W,cy*L.H,s*L.W,s*L.H,0,0,400,400);}
+  document.getElementById('st').textContent='done';
+  }catch(e){log('ERROR '+(e.stack||e))}
+}
+</script></body></html>

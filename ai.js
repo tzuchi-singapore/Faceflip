@@ -163,8 +163,8 @@ const AI = (() => {
   async function start(opts, onStatus) {
     const model = SWAPPERS[opts.model]; if (!model) throw new Error('unknown model');
     onStatus('Loading AI runtime…', 0);
-    await loadScript('ort/ort.min.js');
-    ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
+    await loadScript((window.FF_BASE||'') + 'ort/ort.min.js');
+    ort.env.wasm.wasmPaths = new URL((window.FF_BASE||'') + 'ort/', location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     st.ep = await pickEP();
     const list = [['arc', ARCFACE.repo, ARCFACE.file, ARCFACE.mb], ['swap', model.repo, opts.model + '.onnx', model.mb]];
