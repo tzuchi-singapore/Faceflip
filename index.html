@@ -450,7 +450,7 @@ async function refresh(){
 // ---------- remember uploads (so a page restart doesn't lose them) ----------
 const Store={db:null,
   open(){return this.db||(this.db=new Promise((res,rej)=>{try{const r=indexedDB.open('faceflip',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
-  async put(k,v){try{const db=await this.open();await new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}},
+  async put(k,v){if(v&&v.size>60*1048576){try{const db=await this.open();db.transaction('files','readwrite').objectStore('files').delete(k)}catch(e){}return;}try{const db=await this.open();await new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}},
   async get(k){try{const db=await this.open();return await new Promise((res,rej)=>{const r=db.transaction('files').objectStore('files').get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}catch(e){return null}}};
 async function restoreUploads(){
   const p=await Store.get('photo'),t=await Store.get('target');
@@ -467,11 +467,17 @@ let crashed=null;try{crashed=sessionStorage.getItem('ff_ai_loading');sessionStor
   if(crashed){$('aiProgRow').style.display='flex';$('aiProgTxt').textContent='⚠ The page restarted while loading the AI — the device ran out of memory. Try the lighter InSwapper model, close other apps/tabs, or use a laptop.';
     if(/^hyperswap/.test(crashed))$('aiModel').value='inswapper_128_fp16';}
   if(p||t){const b=document.createElement('button');b.textContent='↺ Restore my last photo & video';b.onclick=async()=>{b.remove();await restoreUploads();};$('restoreRow').appendChild(b);
-    if(crashed){b.remove();restoreUploads();}}
+  }
 })();
 
 // ---------- AI engine ----------
+const IOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.userAgent.includes('Mac')&&navigator.maxTouchPoints>1);
+if(IOS){const n=document.createElement('p');n.className='sub';n.id='iosNote';n.style.color='#fbbf24';
+  n.textContent='⚠ iPhone/iPad: Safari gives each page much less memory than a computer, and these AI models need about 1–1.5 GB while starting. Safari will usually restart the page. For the real AI swap, open this page on a laptop or desktop (Chrome, Edge or Safari on Mac). The classic swap below works fine on iPhone.';
+  $('aiCard').insertBefore(n,$('aiCard').querySelector('.ctrls'));$('aiLoad').textContent='⬇ Try AI engine anyway (may restart page)';}
+let iosOk=!IOS;
 $('aiLoad').onclick=async()=>{
+  if(!iosOk){iosOk=true;$('aiLoad').textContent='Tap again to confirm — save your work first';return;}
   const b=$('aiLoad');b.disabled=true;$('aiProgRow').style.display='flex';
   try{
     try{sessionStorage.setItem('ff_ai_loading',$('aiModel').value)}catch(e){}
