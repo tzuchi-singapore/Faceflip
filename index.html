@@ -84,7 +84,7 @@ button.swap.on{background:linear-gradient(135deg,#059669,#047857);box-shadow:non
       <option value="hyperswap_1b_256">HyperSwap 1B — best quality (403 MB)</option>
       <option value="hyperswap_1a_256">HyperSwap 1A — most stable (403 MB)</option>
       <option value="hyperswap_1c_256">HyperSwap 1C (403 MB)</option>
-      <option value="inswapper_128_fp16">InSwapper — lighter (278 MB)</option></select></label>
+      <option value="inswapper_128_fp16">InSwapper — smaller download (278 MB), slower without GPU</option></select></label>
     <label class="chk"><input type="checkbox" id="aiEnh" checked> Enhance detail with GPEN (+76 MB)</label>
   </div>
   <div class="row"><button class="pri" id="aiLoad">⬇ Download &amp; start AI engine</button></div>
@@ -485,7 +485,6 @@ $('aiLoad').onclick=async()=>{
   }catch(e){try{sessionStorage.removeItem('ff_ai_loading')}catch(_){}console.error(e);$('aiProgTxt').textContent='✕ '+(e.message||e);}
   b.disabled=false;
 };
-if(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){$('aiModel').value='inswapper_128_fp16';}
 $('useAI').addEventListener('change',()=>{readSettings();if(!playing&&!exporting)refresh();});
 $('aiModel').addEventListener('change',()=>{if(AI.st.ready)$('aiProgTxt').textContent='Press Reload to switch model.'});
 
