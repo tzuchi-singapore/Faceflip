@@ -60,6 +60,7 @@ button.swap.on{background:linear-gradient(135deg,#059669,#047857);box-shadow:non
 <div class="wrap">
 <header><div class="logo">⇄</div><div><h1>FaceFlip</h1><p>Put your face on any video or photo — runs entirely on your device</p></div></header>
 
+<div class="row" id="restoreRow" style="margin:-6px 0 12px"></div>
 <div class="grid">
   <div class="card">
     <h2><span class="num">1</span>Your face (photo)</h2>
@@ -259,7 +260,8 @@ function sizeTo(w,h){W=w;H=h;for(const c of[out,glc,frame]){c.width=W;c.height=H
 // ---------- your face ----------
 let src=null; // {uv, p3 (pixel-space 3D landmarks of the face crop), stats, size}
 const TEX=1024;
-$('srcFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+$('srcFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f){Store.put('photo',f);handleSrc(f)}});
+async function handleSrc(f){
   try{
     status('Reading photo…');
     const img=await loadImg(f);const c=document.createElement('canvas'),k=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight));
@@ -282,14 +284,15 @@ $('srcFile').addEventListener('change',async e=>{const f=e.target.files[0];e.tar
     if(AI.st.ready){ck('src','busy','Reading your identity…');await AI.setSource(c,F.xy,c.width,c.height);ck('src','ok','Your face found');}
     updateButtons();refresh();
   }catch(err){ck('src','bad','Photo failed');status('Could not read that photo: '+(err.message||err));}
-});
+}
 function loadImg(f){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('unsupported image format (try JPG or PNG)'));i.src=URL.createObjectURL(f)})}
 function waitReady(){return new Promise(r=>{const t=setInterval(()=>{if(fmReady){clearInterval(t);r()}},100)})}
 function waitEvent(el,ev,ms){return new Promise((res,rej)=>{const t=setTimeout(()=>{el.removeEventListener(ev,h);rej(new Error('timeout'))},ms);const h=()=>{clearTimeout(t);el.removeEventListener(ev,h);res()};el.addEventListener(ev,h)})}
 
 // ---------- target ----------
 const video=$('raw');let tgt=null;
-$('tgtFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;stopPlay();
+$('tgtFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f){Store.put('target',f);handleTgt(f)}});
+async function handleTgt(f){stopPlay();
   $('dlRow').style.display='none';tgt=null;swapOn=false;ck('face','','Face in video');ck('tgt','busy','Loading '+(f.name||'file')+'…');updateButtons();
   const isImg=f.type.startsWith('image/')||/\.(jpe?g|png|webp|heic|gif)$/i.test(f.name);
   try{
@@ -305,7 +308,7 @@ $('tgtFile').addEventListener('change',async e=>{const f=e.target.files[0];e.tar
       $('tgtTag').innerHTML='<span class="tag ok">✓ Video · '+video.duration.toFixed(1)+'s · '+video.videoWidth+'×'+video.videoHeight+'</span>';ck('tgt','ok','Video loaded ('+video.duration.toFixed(1)+'s)');}
     await setupTarget();
   }catch(err){tgt=null;ck('tgt','bad','Could not open file');$('tgtTag').innerHTML='<span class="tag bad">'+(err.message||err)+'</span>';status('That file could not be opened. Try an MP4 or MOV video, or a JPG/PNG photo.');updateButtons();}
-});
+}
 // iPhone Safari only decodes a video after play() — so load it muted, nudge it, and wait for a real frame
 async function loadVideo(url){
   video.pause();video.muted=true;video.playsInline=true;video.preload='auto';video.src=url;video.load();
@@ -444,19 +447,45 @@ async function refresh(){
   }catch(e){status('Preview error: '+(e.message||e))}
 }
 
+// ---------- remember uploads (so a page restart doesn't lose them) ----------
+const Store={db:null,
+  open(){return this.db||(this.db=new Promise((res,rej)=>{try{const r=indexedDB.open('faceflip',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
+  async put(k,v){try{const db=await this.open();await new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}},
+  async get(k){try{const db=await this.open();return await new Promise((res,rej)=>{const r=db.transaction('files').objectStore('files').get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}catch(e){return null}}};
+async function restoreUploads(){
+  const p=await Store.get('photo'),t=await Store.get('target');
+  if(t)await handleTgt(t);
+  if(p){if(!fmReady)await waitReady();await handleSrc(p);}
+}
+let crashed=null;try{crashed=sessionStorage.getItem('ff_ai_loading');sessionStorage.removeItem('ff_ai_loading');}catch(e){}
+(async()=>{
+  const q=new URLSearchParams(location.search);
+  if(q.get('demo')){ // test mode: sample photo + video from this site
+    const get=async(u,n)=>new File([await (await fetch(u)).blob()],n,{type:u.endsWith('.mp4')?'video/mp4':'image/png'});
+    await handleTgt(await get(q.get('tgt')||'test/target.mp4','target.mp4'));if(!fmReady)await waitReady();await handleSrc(await get(q.get('src')||'test/face.png','face.png'));return;}
+  const p=await Store.get('photo'),t=await Store.get('target');
+  if(crashed){$('aiProgRow').style.display='flex';$('aiProgTxt').textContent='⚠ The page restarted while loading the AI — the device ran out of memory. Try the lighter InSwapper model, close other apps/tabs, or use a laptop.';
+    if(/^hyperswap/.test(crashed))$('aiModel').value='inswapper_128_fp16';}
+  if(p||t){const b=document.createElement('button');b.textContent='↺ Restore my last photo & video';b.onclick=async()=>{b.remove();await restoreUploads();};$('restoreRow').appendChild(b);
+    if(crashed){b.remove();restoreUploads();}}
+})();
+
 // ---------- AI engine ----------
 $('aiLoad').onclick=async()=>{
   const b=$('aiLoad');b.disabled=true;$('aiProgRow').style.display='flex';
   try{
+    try{sessionStorage.setItem('ff_ai_loading',$('aiModel').value)}catch(e){}
     const ep=await AI.start({model:$('aiModel').value,enhance:$('aiEnh').checked},(t,p)=>{$('aiProgTxt').textContent=t;$('aiProg').style.width=(p*100).toFixed(1)+'%';});
     if(src){$('aiProgTxt').textContent='Reading your identity…';await AI.setSource(src.photo,src.xy,src.photo.width,src.photo.height);}
+    try{sessionStorage.removeItem('ff_ai_loading')}catch(e){}
     $('useAI').disabled=false;$('useAI').checked=true;readSettings();
     $('aiProgTxt').textContent=ep==='webgpu'?'✓ AI engine ready (GPU accelerated)':'✓ AI engine ready — no GPU access in this browser, so it will be slow (several seconds per frame)';
     b.textContent='↻ Reload AI engine (after changing model)';
     if(swapOn&&!playing&&!exporting)refresh();
-  }catch(e){console.error(e);$('aiProgTxt').textContent='✕ '+(e.message||e);}
+  }catch(e){try{sessionStorage.removeItem('ff_ai_loading')}catch(_){}console.error(e);$('aiProgTxt').textContent='✕ '+(e.message||e);}
   b.disabled=false;
 };
+if(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){$('aiModel').value='inswapper_128_fp16';}
 $('useAI').addEventListener('change',()=>{readSettings();if(!playing&&!exporting)refresh();});
 $('aiModel').addEventListener('change',()=>{if(AI.st.ready)$('aiProgTxt').textContent='Press Reload to switch model.'});
 

@@ -25,21 +25,34 @@ const AI = (() => {
     return new Promise((res, rej) => { if (window.ort) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('could not load ' + src)); document.head.appendChild(s); });
   }
 
-  // download with progress; keep a copy in the browser cache so it only downloads once
-  async function fetchModel(u, onProg) {
+  // Download straight into the browser's model storage (no big copy held in page memory — phones crash otherwise).
+  // Returns a handle; bytes are only read when a model is actually started.
+  async function ensureModel(u, onProg) {
     let cache = null;
-    try { cache = await caches.open(CACHE); const hit = await cache.match(u); if (hit) { onProg(1, 'from device'); return new Uint8Array(await hit.arrayBuffer()); } } catch (e) { cache = null; }
+    try { cache = await caches.open(CACHE); const hit = await cache.match(u); if (hit) { onProg(1, 'saved on device'); return { cache, u }; } } catch (e) { cache = null; }
     const r = await fetch(u);
     if (!r.ok) throw new Error(`download failed (${r.status})`);
-    // write straight into one buffer when the size is known (keeps memory low on phones)
-    const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), parts = []; let got = 0, buf = total ? new Uint8Array(total) : null;
+    const total = +r.headers.get('content-length') || 0; let got = 0;
+    const tick = n => { got += n; onProg(total ? got / total : 0, (got / 1048576).toFixed(0) + (total ? ' / ' + (total / 1048576).toFixed(0) : '') + ' MB'); };
+    if (cache && window.TransformStream) {
+      try {
+        const body = r.body.pipeThrough(new TransformStream({ transform(chunk, ctl) { tick(chunk.length); ctl.enqueue(chunk); } }));
+        await cache.put(u, new Response(body, { headers: { 'content-type': 'application/octet-stream' } }));
+        if (await cache.match(u)) return { cache, u };
+      } catch (e) { console.warn('cache store failed, keeping in memory', e); }
+      got = 0; return { buf: await toBuffer(await fetch(u), total, tick) };
+    }
+    return { buf: await toBuffer(r, total, tick) };
+  }
+  async function toBuffer(r, total, tick) {
+    const reader = r.body.getReader(), parts = []; let got = 0, buf = total ? new Uint8Array(total) : null;
     for (;;) { const { done, value } = await reader.read(); if (done) break;
       if (buf && got + value.length <= total) buf.set(value, got); else { if (buf) { parts.push(buf.subarray(0, got)); buf = null; } parts.push(value); }
-      got += value.length; onProg(total ? got / total : 0, (got / 1048576).toFixed(0) + (total ? ' / ' + (total / 1048576).toFixed(0) : '') + ' MB'); }
+      got += value.length; tick(value.length); }
     if (!buf || got !== total) { const all = new Uint8Array(got); let o = 0; for (const p of (buf ? [buf.subarray(0, got)] : parts)) { all.set(p, o); o += p.length; } buf = all; }
-    if (cache) { try { await cache.put(u, new Response(buf, { headers: { 'content-type': 'application/octet-stream' } })); } catch (e) { /* storage full: fine, just no cache */ } }
     return buf;
   }
+  async function bytes(h) { if (h.buf) return h.buf; const res = await h.cache.match(h.u); if (!res) throw new Error('model missing from storage — reload the AI engine'); return new Uint8Array(await res.arrayBuffer()); }
 
   async function pickEP() {
     try { if (navigator.gpu) { const a = await navigator.gpu.requestAdapter(); if (a) return 'webgpu'; } } catch (e) {}
@@ -154,20 +167,22 @@ const AI = (() => {
     ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     st.ep = await pickEP();
-    const list = [['swap', model.repo, opts.model + '.onnx', model.mb]];
+    const list = [['arc', ARCFACE.repo, ARCFACE.file, ARCFACE.mb], ['swap', model.repo, opts.model + '.onnx', model.mb]];
     if (opts.enhance) list.push(['enh', GPEN.repo, GPEN.file, GPEN.mb]);
-    const totalMb = list.reduce((a, x) => a + x[3], 0) + ARCFACE.mb; let doneMb = 0;
+    const totalMb = list.reduce((a, x) => a + x[3], 0); let doneMb = 0;
+    if (st.swap && st.model !== opts.model) { try { await st.swap.release(); } catch (e) {} st.swap = null; }
+    if (!opts.enhance && st.enh) { try { await st.enh.release(); } catch (e) {} st.enh = null; }
+    // 1) download everything to device storage first
+    const handles = {};
     for (const [key, repo, file, mb] of list) {
-      if (key === 'swap' && st.model === opts.model && st.swap) { doneMb += mb; continue; }
-      if (key === 'enh' && st.enh) { doneMb += mb; continue; }
-      const buf = await fetchModel(url(repo, file), (p, t) => onStatus(`Downloading ${file} · ${t}`, (doneMb + p * mb) / totalMb));
-      onStatus(`Starting ${file}…`, (doneMb + mb) / totalMb);
-      if (key === 'swap') { st.emap = model.type === 'inswapper' ? readEmap(buf) : null; if (st.swap) { try { await st.swap.release(); } catch (e) {} } st.swap = await session(buf); st.model = opts.model; st.swapIn = st.swap.inputNames; }
-      else st.enh = await session(buf);
+      handles[key] = await ensureModel(url(repo, file), (p, t) => onStatus(`Downloading ${file} · ${t}`, (doneMb + p * mb) / totalMb * 0.85));
       doneMb += mb;
     }
-    if (!opts.enhance && st.enh) { try { await st.enh.release(); } catch (e) {} st.enh = null; }
-    st.arcBuf = await fetchModel(url(ARCFACE.repo, ARCFACE.file), (p, t) => onStatus(`Downloading ${ARCFACE.file} · ${t}`, (doneMb + p * ARCFACE.mb) / totalMb));
+    st.arcHandle = handles.arc;
+    // 2) start the models one at a time
+    if (!st.swap) { onStatus('Starting face swap model…', 0.88); let b = await bytes(handles.swap);
+      st.emap = model.type === 'inswapper' ? readEmap(b) : null; st.swap = await session(b); b = null; st.model = opts.model; st.swapIn = st.swap.inputNames; }
+    if (opts.enhance && !st.enh) { onStatus('Starting detail enhancer…', 0.95); let b = await bytes(handles.enh); st.enh = await session(b); b = null; }
     st.ready = true; st.latent = null;
     onStatus('AI engine ready (' + (st.ep === 'webgpu' ? 'GPU' : 'CPU — slow') + ')', 1);
     return st.ep;
@@ -176,7 +191,7 @@ const AI = (() => {
   // identity of your photo: ArcFace on a 112x112 aligned crop
   async function setSource(img, xy, W, H) {
     if (!st.ready) return;
-    const arc = await session(st.arcBuf);
+    let b = await bytes(st.arcHandle); const arc = await session(b); b = null;
     try {
       const pts = five(xy, W, H), m = similarity(pts, T_ARC112.map(p => [p[0] * 112, p[1] * 112]));
       const t = toTensor(warp(img, m, 112), 112, 1 / 127.5, -1);
