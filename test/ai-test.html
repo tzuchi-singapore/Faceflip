@@ -4,7 +4,7 @@
 <button onclick="run('inswapper_128_fp16',false)">InSwapper</button><button onclick="run('inswapper_128_fp16',true)">InSwapper + GPEN</button>
 <button onclick="run('hyperswap_1b_256',false)">HyperSwap 1B</button><button onclick="run('hyperswap_1b_256',true)">HyperSwap 1B + GPEN</button>
 <div id="st"></div><div id="log"></div><div><canvas id="a"></canvas><canvas id="b"></canvas></div><div><canvas id="za"></canvas><canvas id="zb"></canvas></div>
-<script>window.FF_BASE='../';</script><script src="../ai.js"></script>
+<script>window.FF_BASE='../';</script><script src="../ai.js?v=4"></script>
 <script>
 const log=t=>{document.getElementById('log').textContent+=t+'\n'};
 const img=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=u});
