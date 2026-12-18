@@ -1,2 +1,592 @@
-# Faceflip
-Swap for fun
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FaceFlip — AI Face Swap</title>
+<meta name="claude:search" content="A face swap tool that runs in the browser. Upload a photo of a face and a target video or photo; the app detects faces in each frame, maps the uploaded face onto them with colour and lighting matching, previews it, and exports an MP4 or PNG. Dark interface with sliders for blending, softness and anti-jitter.">
+<style>
+:root{--bg:#0b0b12;--card:#15151f;--line:#262636;--txt:#ececf4;--mut:#9a9ab0;--acc:#8b5cf6;--acc2:#22d3ee;--ok:#34d399;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#2a1a4d55,transparent),radial-gradient(900px 500px at -10% 110%,#0e3a4a55,transparent),var(--bg);color:var(--txt);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px 60px}
+header{display:flex;align-items:center;gap:12px;margin:6px 0 18px}
+.logo{width:42px;height:42px;border-radius:12px;background:conic-gradient(from 200deg,var(--acc),var(--acc2),var(--acc));display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff;box-shadow:0 6px 24px #8b5cf655}
+h1{font-size:22px;margin:0;letter-spacing:.2px}
+header p{margin:0;color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h2{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut)}
+.num{width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:12px}
+.drop{border:1.5px dashed #3a3a52;border-radius:12px;min-height:150px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;color:var(--mut);cursor:pointer;position:relative;overflow:hidden;text-align:center;padding:10px}
+.drop:hover{border-color:var(--acc)}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.drop img,.drop video{max-width:100%;max-height:220px;border-radius:8px;display:block}
+.big{font-size:30px}
+.tag{font-size:12px;padding:3px 8px;border-radius:99px;background:#22223a;color:var(--mut);display:inline-block;margin-top:8px}
+.tag.ok{background:#0f3b2c;color:var(--ok)}.tag.bad{background:#3b1414;color:var(--bad)}
+.stage{margin-top:14px}
+#out{width:100%;border-radius:12px;background:#000;display:block;max-height:70vh;object-fit:contain}
+.empty{aspect-ratio:16/9;display:grid;place-items:center;color:var(--mut);border-radius:12px;background:#07070c;border:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button,.btn{appearance:none;border:0;border-radius:11px;padding:11px 16px;font-weight:650;font-size:14px;cursor:pointer;color:#fff;background:#2a2a3e;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button.pri{background:linear-gradient(135deg,var(--acc),#6d28d9)}
+button.sec{background:linear-gradient(135deg,#0891b2,#0e7490)}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.ctrls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;margin-top:6px}
+.ctrls label{font-size:13px;color:var(--mut);display:block}
+.ctrls label b{color:var(--txt);font-weight:600;float:right}
+select{background:#20202e;color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:14px;width:100%}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.bar{height:8px;background:#22223a;border-radius:9px;overflow:hidden;flex:1;min-width:120px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .15s}
+#status{font-size:13px;color:var(--mut);margin-top:8px;min-height:18px}
+#scrub{width:100%;margin-top:8px}
+#checks{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.sub{font-size:13px;color:var(--mut);margin:0 0 10px}
+.ck{font-size:13px;padding:5px 10px;border-radius:99px;background:#22223a;color:var(--mut)}
+.ck.ok{background:#0f3b2c;color:var(--ok)}.ck.bad{background:#3b1414;color:var(--bad)}.ck.busy{background:#2a2350;color:#c4b5fd}
+button.swap{width:100%;justify-content:center;font-size:18px;padding:16px;margin-bottom:12px;border-radius:14px;box-shadow:0 8px 28px #8b5cf655}
+button.swap.on{background:linear-gradient(135deg,#059669,#047857);box-shadow:none}
+#raw{position:fixed;left:0;bottom:0;width:96px;height:96px;opacity:.01;pointer-events:none;z-index:-1}
+.note{font-size:12px;color:#6d6d85;margin-top:18px;text-align:center}
+.thumbs{display:flex;gap:8px;align-items:center;justify-content:center}
+.thumbs canvas{width:110px;height:110px;border-radius:10px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo">⇄</div><div><h1>FaceFlip</h1><p>Put your face on any video or photo — runs entirely on your device</p></div></header>
+
+<div class="grid">
+  <div class="card">
+    <h2><span class="num">1</span>Your face (photo)</h2>
+    <label class="drop" id="srcDrop"><input type="file" id="srcFile" accept="image/*">
+      <div id="srcInner"><div class="big">🙂</div>Tap to upload a clear, front-facing photo</div></label>
+    <div id="srcTag"></div>
+  </div>
+  <div class="card">
+    <h2><span class="num">2</span>Target video or photo</h2>
+    <label class="drop" id="tgtDrop"><input type="file" id="tgtFile" accept="video/*,image/*">
+      <div id="tgtInner"><div class="big">🎬</div>Tap to upload a video (MP4/MOV) or photo</div></label>
+    <div id="tgtTag"></div>
+  </div>
+</div>
+
+<div class="card stage" id="aiCard">
+  <h2><span class="num">★</span>Real AI face swap</h2>
+  <p class="sub">The AI redraws the face in every frame with your identity, so blinks, talking, expressions and lighting stay natural (same models as FaceFusion). One-time download — the models stay saved on this device. Works best on a laptop with Chrome, or a recent iPhone/iPad.</p>
+  <div class="ctrls">
+    <label>AI model<select id="aiModel">
+      <option value="hyperswap_1b_256">HyperSwap 1B — best quality (403 MB)</option>
+      <option value="hyperswap_1a_256">HyperSwap 1A — most stable (403 MB)</option>
+      <option value="hyperswap_1c_256">HyperSwap 1C (403 MB)</option>
+      <option value="inswapper_128_fp16">InSwapper — lighter (278 MB)</option></select></label>
+    <label class="chk"><input type="checkbox" id="aiEnh" checked> Enhance detail with GPEN (+76 MB)</label>
+  </div>
+  <div class="row"><button class="pri" id="aiLoad">⬇ Download &amp; start AI engine</button></div>
+  <div class="row" id="aiProgRow" style="display:none"><div class="bar"><i id="aiProg"></i></div><span id="aiProgTxt" style="font-size:13px;color:var(--mut)"></span></div>
+  <label class="chk" style="margin-top:10px"><input type="checkbox" id="useAI" disabled> Use AI swap (unticked = classic quick swap)</label>
+</div>
+
+<div class="card stage">
+  <h2><span class="num">3</span>Preview &amp; export</h2>
+  <div id="checks"><span id="c_ai" class="ck">⏳ Face AI loading…</span><span id="c_src" class="ck">○ Your photo</span><span id="c_tgt" class="ck">○ Video / photo</span><span id="c_face" class="ck">○ Face in video</span></div>
+  <button class="pri swap" id="swapBtn" disabled>✨ Swap face</button>
+  <div id="outWrap"><div class="empty" id="empty">Upload both to see the swap</div><canvas id="out" style="display:none"></canvas></div>
+  <input type="range" id="scrub" min="0" max="1000" value="0" style="display:none">
+  <div class="row">
+    <button id="cmpBtn" disabled>👁 Show original</button>
+    <button id="playBtn" disabled>▶ Play preview</button>
+    <button class="pri" id="exportBtn" disabled>⬇ Export MP4</button>
+    <button class="sec" id="liveBtn" disabled>● Live record (with sound)</button>
+    <button id="cancelBtn" style="display:none">✕ Cancel</button>
+  </div>
+  <div class="row" id="progRow" style="display:none"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:13px;color:var(--mut)"></span></div>
+  <div id="status">Loading face AI…</div>
+  <div class="row" id="dlRow" style="display:none"></div>
+
+  <div class="ctrls" style="margin-top:16px">
+    <label>Your face shape <b id="v_shape">55%</b><input type="range" id="shape" min="0" max="1" step="0.01" value="0.55"></label>
+    <label>Colour match <b id="v_color">90%</b><input type="range" id="color" min="0" max="1" step="0.01" value="0.9"></label>
+    <label>Lighting match <b id="v_light">75%</b><input type="range" id="light" min="0" max="1" step="0.01" value="0.75"></label>
+    <label>Match video sharpness <b id="v_soft">70%</b><input type="range" id="soft" min="0" max="1" step="0.01" value="0.7"></label>
+    <label>Film grain <b id="v_grain">40%</b><input type="range" id="grain" min="0" max="1" step="0.01" value="0.4"></label>
+    <label>Edge softness <b id="v_feather">3</b><input type="range" id="feather" min="1" max="6" step="1" value="3"></label>
+    <label>Face strength <b id="v_opacity">100%</b><input type="range" id="opacity" min="0.3" max="1" step="0.01" value="1"></label>
+    <label>Anti-jitter <b id="v_smooth">35%</b><input type="range" id="smooth" min="0" max="0.8" step="0.01" value="0.35"></label>
+    <label>Which faces<select id="which"><option value="all">All faces in video</option><option value="largest">Largest face only</option></select></label>
+    <label>Output size<select id="res"><option value="720">720p (faster)</option><option value="1080">1080p</option><option value="0">Original</option></select></label>
+    <label>Frame rate<select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+    <label class="chk"><input type="checkbox" id="eyes" checked> Use my eyes (not theirs)</label>
+    <label class="chk"><input type="checkbox" id="wm" checked> Add small “AI face swap” label</label>
+  </div>
+</div>
+<p class="note">Tip: best results come from a well-lit, front-facing photo with a neutral expression and no glasses. Only use faces you have permission to use.</p>
+</div>
+<video id="raw" playsinline webkit-playsinline muted preload="auto"></video>
+<canvas id="gl" style="display:none"></canvas>
+<script src="mediapipe/fm_assets.js"></script>
+<script>{const of=window.fetch.bind(window);window.fetch=(u,o)=>{if(typeof u==='string'&&u.endsWith('face_mesh.binarypb')&&window.__FM_B64){const b=atob(window.__FM_B64.graph),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return Promise.resolve(new Response(a))}return of(u,o)}}</script>
+<script src="mediapipe/face_mesh.js"></script>
+<script src="mp4-muxer.js"></script>
+<script src="ai.js"></script>
+<script>
+const MESH={"T":[127,34,139,11,0,37,232,231,120,72,37,39,128,121,47,232,121,128,104,69,67,175,171,148,118,50,101,73,39,40,9,151,108,48,115,131,194,204,211,74,40,185,80,42,183,40,92,186,230,229,118,202,212,214,83,18,17,76,61,146,160,29,30,56,157,173,106,204,194,135,214,192,203,165,98,21,71,68,51,45,4,144,24,23,77,146,91,205,50,187,201,200,18,91,106,182,90,91,181,85,84,17,206,203,36,148,171,140,92,40,39,193,189,244,159,158,28,247,246,161,236,3,196,54,68,104,193,168,8,117,228,31,189,193,55,98,97,99,126,47,100,166,79,218,155,154,26,209,49,131,135,136,150,47,126,217,223,52,53,45,51,134,211,170,140,67,69,108,43,106,91,230,119,120,226,130,247,63,53,52,238,20,242,46,70,156,78,62,96,46,53,63,143,34,227,123,117,111,44,125,19,236,134,51,216,206,205,154,153,22,39,37,167,200,201,208,36,142,100,57,212,202,20,60,99,28,158,157,35,226,113,160,159,27,204,202,210,113,225,46,43,202,204,62,76,77,137,123,116,41,38,72,203,129,142,64,98,240,49,102,64,41,73,74,212,216,207,42,74,184,169,170,211,170,149,176,105,66,69,122,6,168,123,147,187,96,77,90,65,55,107,89,90,180,101,100,120,63,105,104,93,137,227,15,86,85,129,102,49,14,87,86,55,8,9,100,47,121,145,23,22,88,89,179,6,122,196,88,95,96,138,172,136,215,58,172,115,48,219,42,80,81,195,3,51,43,146,61,171,175,199,81,82,38,53,46,225,144,163,110,52,65,66,229,228,117,34,127,234,107,108,69,109,108,151,48,64,235,62,78,191,129,209,126,111,35,143,117,123,50,222,65,52,19,125,141,221,55,65,3,195,197,25,7,33,220,237,44,70,71,139,122,193,245,247,130,33,71,21,162,170,169,150,188,174,196,216,186,92,2,97,167,141,125,241,164,167,37,72,38,12,38,82,13,63,68,71,226,35,111,101,50,205,206,92,165,209,198,217,165,167,97,220,115,218,133,112,243,239,238,241,214,135,169,190,173,133,171,208,32,125,44,237,86,87,178,85,86,179,84,85,180,83,84,181,201,83,182,137,93,132,76,62,183,61,76,184,57,61,185,212,57,186,214,207,187,34,143,156,79,239,237,123,137,177,44,1,4,201,194,32,64,102,129,213,215,138,59,166,219,242,99,97,2,94,141,75,59,235,24,110,228,25,130,226,23,24,229,22,23,230,26,22,231,112,26,232,189,190,243,221,56,190,28,56,221,27,28,222,29,27,223,30,29,224,247,30,225,238,79,20,166,59,75,60,75,240,147,177,215,20,79,166,187,147,213,112,233,244,233,128,245,128,114,188,114,217,174,131,115,220,217,198,236,198,131,134,177,132,58,143,35,124,110,163,7,228,110,25,356,389,368,11,302,267,452,350,349,302,303,269,357,343,277,452,453,357,333,332,297,175,152,377,347,348,330,303,304,270,9,336,337,278,279,360,418,262,431,304,408,409,310,415,407,270,409,410,450,348,347,422,430,434,313,314,17,306,307,375,387,388,260,286,414,398,335,406,418,364,367,416,423,358,327,251,284,298,281,5,4,373,374,253,307,320,321,425,427,411,421,313,18,321,405,406,320,404,405,315,16,17,426,425,266,377,400,369,322,391,269,417,465,464,386,257,258,466,260,388,456,399,419,284,332,333,417,285,8,346,340,261,413,441,285,327,460,328,355,371,329,392,439,438,382,341,256,429,420,360,364,394,379,277,343,437,443,444,283,275,440,363,431,262,369,297,338,337,273,375,321,450,451,349,446,342,467,293,334,282,458,461,462,276,353,383,308,324,325,276,300,293,372,345,447,352,345,340,274,1,19,456,248,281,436,427,425,381,256,252,269,391,393,200,199,428,266,330,329,287,273,422,250,462,328,258,286,384,265,353,342,387,259,257,424,431,430,342,353,276,273,335,424,292,325,307,366,447,345,271,303,302,423,266,371,294,455,460,279,278,294,271,272,304,432,434,427,272,407,408,394,430,431,395,369,400,334,333,299,351,417,168,352,280,411,325,319,320,295,296,336,319,403,404,330,348,349,293,298,333,323,454,447,15,16,315,358,429,279,14,15,316,285,336,9,329,349,350,374,380,252,318,402,403,6,197,419,318,319,325,367,364,365,435,367,397,344,438,439,272,271,311,195,5,281,273,287,291,396,428,199,311,271,268,283,444,445,373,254,339,282,334,296,449,347,346,264,447,454,336,296,299,338,10,151,278,439,455,292,407,415,358,371,355,340,345,372,346,347,280,442,443,282,19,94,370,441,442,295,248,419,197,263,255,359,440,275,274,300,383,368,351,412,465,263,467,466,301,368,389,395,378,379,412,351,419,436,426,322,2,164,393,370,462,461,164,0,267,302,11,12,268,12,13,293,300,301,446,261,340,330,266,425,426,423,391,429,355,437,391,327,326,440,457,438,341,382,362,459,457,461,434,430,394,414,463,362,396,369,262,354,461,457,316,403,402,315,404,403,314,405,404,313,406,405,421,418,406,366,401,361,306,408,407,291,409,408,287,410,409,432,436,410,434,416,411,264,368,383,309,438,457,352,376,401,274,275,4,421,428,262,294,327,358,433,416,367,289,455,439,462,370,326,2,326,370,305,460,455,254,449,448,255,261,446,253,450,449,252,451,450,256,452,451,341,453,452,413,464,463,441,413,414,258,442,441,257,443,442,259,444,443,260,445,444,467,342,445,459,458,250,289,392,290,290,328,460,376,433,435,250,290,392,411,416,433,341,463,464,453,464,465,357,465,412,343,412,399,360,363,440,437,399,456,420,456,363,401,435,288,372,383,353,339,255,249,448,261,255,133,243,190,133,155,112,33,246,247,33,130,25,398,384,286,362,398,414,362,463,341,263,359,467,263,249,255,466,467,260,75,60,166,238,239,79,162,127,139,72,11,37,121,232,120,73,72,39,114,128,47,233,232,128,103,104,67,152,175,148,119,118,101,74,73,40,107,9,108,49,48,131,32,194,211,184,74,185,191,80,183,185,40,186,119,230,118,210,202,214,84,83,17,77,76,146,161,160,30,190,56,173,182,106,194,138,135,192,129,203,98,54,21,68,5,51,4,145,144,23,90,77,91,207,205,187,83,201,18,181,91,182,180,90,181,16,85,17,205,206,36,176,148,140,165,92,39,245,193,244,27,159,28,30,247,161,174,236,196,103,54,104,55,193,8,111,117,31,221,189,55,240,98,99,142,126,100,219,166,218,112,155,26,198,209,131,169,135,150,114,47,217,224,223,53,220,45,134,32,211,140,109,67,108,146,43,91,231,230,120,113,226,247,105,63,52,241,238,242,124,46,156,95,78,96,70,46,63,116,143,227,116,123,111,1,44,19,3,236,51,207,216,205,26,154,22,165,39,167,199,200,208,101,36,100,43,57,202,242,20,99,56,28,157,124,35,113,29,160,27,211,204,210,124,113,46,106,43,204,96,62,77,227,137,116,73,41,72,36,203,142,235,64,240,48,49,64,42,41,74,214,212,207,183,42,184,210,169,211,140,170,176,104,105,69,193,122,168,50,123,187,89,96,90,66,65,107,179,89,180,119,101,120,68,63,104,234,93,227,16,15,85,209,129,49,15,14,86,107,55,9,120,100,121,153,145,22,178,88,179,197,6,196,89,88,96,135,138,136,138,215,172,218,115,219,41,42,81,5,195,51,57,43,61,208,171,199,41,81,38,224,53,225,24,144,110,105,52,66,118,229,117,227,34,234,66,107,69,10,109,151,219,48,235,183,62,191,142,129,126,116,111,143,118,117,50,223,222,52,94,19,141,222,221,65,196,3,197,45,220,44,156,70,139,188,122,245,139,71,162,149,170,150,122,188,196,206,216,92,164,2,167,242,141,241,0,164,37,11,72,12,12,38,13,70,63,71,31,226,111,36,101,205,203,206,165,126,209,217,98,165,97,237,220,218,237,239,241,210,214,169,140,171,32,241,125,237,179,86,178,180,85,179,181,84,180,182,83,181,194,201,182,177,137,132,184,76,183,185,61,184,186,57,185,216,212,186,192,214,187,139,34,156,218,79,237,147,123,177,45,44,4,208,201,32,98,64,129,192,213,138,235,59,219,141,242,97,97,2,141,240,75,235,229,24,228,31,25,226,230,23,229,231,22,230,232,26,231,233,112,232,244,189,243,189,221,190,222,28,221,223,27,222,224,29,223,225,30,224,113,247,225,99,60,240,213,147,215,60,20,166,192,187,213,243,112,244,244,233,245,245,128,188,188,114,174,134,131,220,174,217,236,236,198,134,215,177,58,156,143,124,25,110,7,31,228,25,264,356,368,0,11,267,451,452,349,267,302,269,350,357,277,350,452,357,299,333,297,396,175,377,280,347,330,269,303,270,151,9,337,344,278,360,424,418,431,270,304,409,272,310,407,322,270,410,449,450,347,432,422,434,18,313,17,291,306,375,259,387,260,424,335,418,434,364,416,391,423,327,301,251,298,275,281,4,254,373,253,375,307,321,280,425,411,200,421,18,335,321,406,321,320,405,314,315,17,423,426,266,396,377,369,270,322,269,413,417,464,385,386,258,248,456,419,298,284,333,168,417,8,448,346,261,417,413,285,326,327,328,277,355,329,309,392,438,381,382,256,279,429,360,365,364,379,355,277,437,282,443,283,281,275,363,395,431,369,299,297,337,335,273,321,348,450,349,359,446,467,283,293,282,250,458,462,300,276,383,292,308,325,283,276,293,264,372,447,346,352,340,354,274,19,363,456,281,426,436,425,380,381,252,267,269,393,421,200,428,371,266,329,432,287,422,290,250,328,385,258,384,446,265,342,386,387,257,422,424,430,445,342,276,422,273,424,306,292,307,352,366,345,268,271,302,358,423,371,327,294,460,331,279,294,303,271,304,436,432,427,304,272,408,395,394,431,378,395,400,296,334,299,6,351,168,376,352,411,307,325,320,285,295,336,320,319,404,329,330,349,334,293,333,366,323,447,316,15,315,331,358,279,317,14,316,8,285,9,277,329,350,253,374,252,319,318,403,351,6,419,324,318,325,397,367,365,288,435,397,278,344,439,310,272,311,248,195,281,375,273,291,175,396,199,312,311,268,276,283,445,390,373,339,295,282,296,448,449,346,356,264,454,337,336,299,337,338,151,294,278,455,308,292,415,429,358,355,265,340,372,352,346,280,295,442,282,354,19,370,285,441,295,195,248,197,457,440,274,301,300,368,417,351,465,251,301,389,394,395,379,399,412,419,410,436,322,326,2,393,354,370,461,393,164,267,268,302,12,312,268,13,298,293,301,265,446,340,280,330,425,322,426,391,420,429,437,393,391,326,344,440,438,458,459,461,364,434,394,428,396,262,274,354,457,317,316,402,316,315,403,315,314,404,314,313,405,313,421,406,323,366,361,292,306,407,306,291,408,291,287,409,287,432,410,427,434,411,372,264,383,459,309,457,366,352,401,1,274,4,418,421,262,331,294,358,435,433,367,392,289,439,328,462,326,94,2,370,289,305,455,339,254,448,359,255,446,254,253,449,253,252,450,252,256,451,256,341,452,414,413,463,286,441,414,286,258,441,258,257,442,257,259,443,259,260,444,260,467,445,309,459,250,305,289,290,305,290,460,401,376,435,309,250,392,376,411,433,453,341,464,357,453,465,343,357,412,437,343,399,344,360,440,420,437,456,360,420,363,361,401,288,265,372,353,390,339,249,339,448,255],"O":[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]};
+'use strict';
+const $=id=>document.getElementById(id);
+const N=468;
+const RE=[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],LE=[263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466];
+const INNER_LIP=new Set([78,95,88,178,87,14,317,402,318,324,308,191,80,81,82,13,312,311,310,415]);
+const EYE_SET=new Set([...RE,...LE]);
+const fan=p=>{const t=[];for(let i=1;i<p.length-1;i++)t.push(p[0],p[i],p[i+1]);return t};
+const TRI_BASE=new Uint16Array(MESH.T),TRI_RE=new Uint16Array(fan(RE)),TRI_LE=new Uint16Array(fan(LE));
+// eye openness = lid gap / eye width (used to let the video's real blinks show through)
+function eyeOpen(xy,sx,sy,up,lo,a,b){const d=(i,j)=>Math.hypot((xy[2*i]-xy[2*j])*sx,(xy[2*i+1]-xy[2*j+1])*sy);return d(up,lo)/Math.max(1e-6,d(a,b));}
+
+// feather rings: graph distance from the face outline
+const RING=(()=>{const adj=Array.from({length:N},()=>new Set()),T=MESH.T;
+  for(let i=0;i<T.length;i+=3){const a=T[i],b=T[i+1],c=T[i+2];adj[a].add(b).add(c);adj[b].add(a).add(c);adj[c].add(a).add(b);}
+  const d=new Array(N).fill(99),q=[];MESH.O.forEach(i=>{d[i]=0;q.push(i)});
+  while(q.length){const v=q.shift();for(const w of adj[v])if(d[w]>d[v]+1){d[w]=d[v]+1;q.push(w)}}return d;})();
+
+// ---------- settings ----------
+const S={};const pct=['shape','color','light','soft','grain','opacity','smooth'];
+function readSettings(){for(const k of[...pct,'feather'])S[k]=+$(k).value;
+  S.which=$('which').value;S.ai=$('useAI').checked;S.enh=$('aiEnh').checked;S.res=+$('res').value;S.fps=+$('fps').value;S.wm=$('wm').checked;S.eyes=$('eyes').checked;
+  for(const k of pct)$('v_'+k).textContent=Math.round(S[k]*100)+'%';$('v_feather').textContent=S.feather;}
+readSettings();
+document.querySelectorAll('.ctrls input,.ctrls select').forEach(e=>e.addEventListener('input',()=>{readSettings();if(e.id==='res'&&tgt)setupTarget();else if(!playing&&!exporting&&!exportingLive)refresh();}));
+const status=t=>{$('status').textContent=t};
+function ck(id,state,text){const e=$('c_'+id);e.className='ck '+(state||'');e.textContent=({ok:'✓ ',bad:'✕ ',busy:'⏳ '}[state]||'○ ')+text;}
+let aiT0=Date.now(),aiTimer=setInterval(()=>{if(!fmReady)ck('ai','busy','Face AI loading… '+Math.round((Date.now()-aiT0)/1000)+'s')},1000);
+
+// ---------- face detector ----------
+const fm=new FaceMesh({locateFile:f=>'mediapipe/'+f});
+fm.setOptions({maxNumFaces:4,refineLandmarks:false,minDetectionConfidence:0.5,minTrackingConfidence:0.5,selfieMode:false,staticImageMode:true});
+let curStatic=true,resolver=null,fmReady=false,fmWarm=false,swapOn=false,showOrig=false;
+fm.onResults(r=>{const f=(r.multiFaceLandmarks||[]).map(l=>{const xy=new Float32Array(N*2),z=new Float32Array(N);for(let i=0;i<N;i++){xy[2*i]=l[i].x;xy[2*i+1]=l[i].y;z[i]=l[i].z}return{xy,z}});const res=resolver;resolver=null;res&&res(f);});
+function detect(img,isStatic){
+  if(isStatic!==curStatic){fm.setOptions({staticImageMode:isStatic});curStatic=isStatic;}
+  return new Promise((res,rej)=>{const t=setTimeout(()=>{resolver=null;rej(new Error('face AI did not respond'))},fmWarm?8000:30000);
+    resolver=f=>{clearTimeout(t);fmWarm=true;res(f)};fm.send({image:img}).catch(e=>{clearTimeout(t);rej(e)});});
+}
+fm.initialize().then(()=>{fmReady=true;clearInterval(aiTimer);ck('ai','ok','Face AI ready');status('Face AI ready. Upload your photo and a target.');updateButtons();})
+  .catch(e=>{clearInterval(aiTimer);ck('ai','bad','Face AI failed');status('Could not load face AI: '+(e.message||e)+'. Try reopening the page, or open it in Safari/Chrome.');});
+
+// ---------- helpers ----------
+function bbox(lm,W,H){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<N;i++){const x=lm[2*i],y=lm[2*i+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  return{x:x0*W,y:y0*H,w:(x1-x0)*W,h:(y1-y0)*H,cx:(x0+x1)/2,cy:(y0+y1)/2,area:(x1-x0)*(y1-y0)};}
+function dedupe(faces){const bs=faces.map(f=>bbox(f.xy,1,1)),ord=faces.map((f,i)=>i).sort((a,b)=>bs[b].area-bs[a].area),keep=[];
+  for(const i of ord){const a=bs[i];if(a.area<1e-5)continue;let dup=false;
+    for(const j of keep){const b=bs[j],ix=Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)),iy=Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+      if(ix*iy>0.1*Math.min(a.area,b.area)){dup=true;break}}
+    if(!dup)keep.push(i);}
+  return keep.map(i=>faces[i]);}
+const sc1=document.createElement('canvas');sc1.width=sc1.height=96;const sx1=sc1.getContext('2d',{willReadFrequently:true});
+const sc2=document.createElement('canvas');sc2.width=sc2.height=24;const sx2=sc2.getContext('2d',{willReadFrequently:true});
+// blurred colour at every landmark, global colour stats, and a fine-detail (noise/sharpness) measure
+function sampleFace(src,lm,W,H){
+  const b=bbox(lm,W,H),pad=0.08,bx=b.x-b.w*pad,by=b.y-b.h*pad,bw=b.w*(1+2*pad),bh=b.h*(1+2*pad);
+  sx1.clearRect(0,0,96,96);sx1.drawImage(src,bx,by,bw,bh,0,0,96,96);
+  sx2.imageSmoothingQuality='high';sx2.drawImage(sc1,0,0,24,24);
+  const d=sx2.getImageData(0,0,24,24).data,cols=new Float32Array(N*3),m=[0,0,0],q=[0,0,0];
+  for(let i=0;i<N;i++){let u=((lm[2*i]*W-bx)/bw)*24-.5,v=((lm[2*i+1]*H-by)/bh)*24-.5;
+    u=Math.max(0,Math.min(22.999,u));v=Math.max(0,Math.min(22.999,v));const x=u|0,y=v|0,fx=u-x,fy=v-y;
+    for(let c=0;c<3;c++){const p=(xx,yy)=>d[(yy*24+xx)*4+c];
+      const val=((p(x,y)*(1-fx)+p(x+1,y)*fx)*(1-fy)+(p(x,y+1)*(1-fx)+p(x+1,y+1)*fx)*fy)/255;
+      cols[i*3+c]=val;m[c]+=val;q[c]+=val*val;}}
+  const mean=m.map(v=>v/N),std=q.map((v,c)=>Math.max(0.03,Math.sqrt(Math.max(0,v/N-mean[c]*mean[c]))));
+  // fine detail: mean abs Laplacian of luma in the cheek/centre area of the 96px crop
+  const g=sx1.getImageData(24,30,48,40).data;let hf=0,n=0;const L=(x,y)=>{const k=(y*48+x)*4;return .3*g[k]+.59*g[k+1]+.11*g[k+2]};
+  for(let y=1;y<39;y++)for(let x=1;x<47;x++){hf+=Math.abs(4*L(x,y)-L(x-1,y)-L(x+1,y)-L(x,y-1)-L(x,y+1));n++}
+  return{cols,mean,std,hf:hf/n/255,px:Math.max(b.w,b.h)};
+}
+// 3D similarity (Horn quaternion method): best scale+rotation+shift mapping A onto B
+function similarity(A,B,w){
+  let ca=[0,0,0],cb=[0,0,0],sw=0;for(let i=0;i<N;i++){const k=w[i];sw+=k;for(let c=0;c<3;c++){ca[c]+=A[3*i+c]*k;cb[c]+=B[3*i+c]*k}}
+  ca=ca.map(v=>v/sw);cb=cb.map(v=>v/sw);
+  const M=[0,0,0,0,0,0,0,0,0];let na=0,nb=0;
+  for(let i=0;i<N;i++){const k=w[i],a=[A[3*i]-ca[0],A[3*i+1]-ca[1],A[3*i+2]-ca[2]],b=[B[3*i]-cb[0],B[3*i+1]-cb[1],B[3*i+2]-cb[2]];
+    na+=k*(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);nb+=k*(b[0]*b[0]+b[1]*b[1]+b[2]*b[2]);for(let r=0;r<3;r++)for(let c=0;c<3;c++)M[r*3+c]+=k*a[r]*b[c];}
+  const [xx,xy,xz,yx,yy,yz,zx,zy,zz]=M;
+  const Nm=[[xx+yy+zz,yz-zy,zx-xz,xy-yx],[yz-zy,xx-yy-zz,xy+yx,zx+xz],[zx-xz,xy+yx,-xx+yy-zz,yz+zy],[xy-yx,zx+xz,yz+zy,-xx-yy+zz]];
+  let sh=0;for(const r of Nm)for(const v of r)sh+=Math.abs(v);let q=[1,0,0,0];
+  for(let it=0;it<60;it++){const n=[0,0,0,0];for(let r=0;r<4;r++){n[r]=sh*q[r];for(let c=0;c<4;c++)n[r]+=Nm[r][c]*q[c]}const l=Math.hypot(...n);q=n.map(v=>v/l)}
+  const [q0,q1,q2,q3]=q,R=[q0*q0+q1*q1-q2*q2-q3*q3,2*(q1*q2-q0*q3),2*(q1*q3+q0*q2),2*(q1*q2+q0*q3),q0*q0-q1*q1+q2*q2-q3*q3,2*(q2*q3-q0*q1),2*(q1*q3-q0*q2),2*(q2*q3+q0*q1),q0*q0-q1*q1-q2*q2+q3*q3];
+  const s=Math.sqrt(nb/na);
+  return p=>{const a=[p[0]-ca[0],p[1]-ca[1],p[2]-ca[2]];return[s*(R[0]*a[0]+R[1]*a[1]+R[2]*a[2])+cb[0],s*(R[3]*a[0]+R[4]*a[1]+R[5]*a[2])+cb[1]];};
+}
+// stable points for alignment: outline + nose bridge + eye corners (not mouth/eyelids, which move with expression)
+const ALIGN_W=new Float32Array(N).fill(0.2);[...MESH.O,1,4,5,6,168,197,195,33,133,263,362,10,152].forEach(i=>ALIGN_W[i]=1);
+// how much each vertex follows the user's face shape (outline stays on the target; inner lips stay on the target's mouth)
+const SHAPE_W=new Float32Array(N);for(let i=0;i<N;i++)SHAPE_W[i]=INNER_LIP.has(i)?0.15:Math.min(1,RING[i]/3);
+
+// ---------- WebGL renderer ----------
+const glc=$('gl');let gl=glc.getContext('webgl2',{premultipliedAlpha:false,preserveDrawingBuffer:true,alpha:false,antialias:true});const GL2=!!gl;
+if(!gl)gl=glc.getContext('webgl',{premultipliedAlpha:false,preserveDrawingBuffer:true,alpha:false,antialias:true});
+if(!gl){ck('ai','bad','Graphics not available');status('This view has no WebGL graphics, which face swapping needs. Open the page in Safari or Chrome.');throw new Error('no webgl');}
+if(!GL2)gl.getExtension('OES_element_index_uint');
+function prog(vs,fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(sh);gl.attachShader(p,sh)}gl.linkProgram(p);return p}
+const bgP=prog(`attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0,1);}`,
+ `precision mediump float;varying vec2 uv;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,uv);}`);
+const fP=prog(`attribute vec2 aPos;attribute vec2 aUv;attribute float aA;attribute vec3 aL;varying vec2 vUv;varying float vA;varying vec3 vL;varying vec2 vP;
+ void main(){vUv=aUv;vA=aA;vL=aL;vP=aPos;gl_Position=vec4(aPos.x*2.-1.,1.-aPos.y*2.,0,1);}`,
+ `precision highp float;varying vec2 vUv;varying float vA;varying vec3 vL;varying vec2 vP;uniform sampler2D t;uniform vec3 mS,sS,mT,sT;uniform float cA,lA,op,bias,grain,seed;uniform vec2 res;
+ float h(vec2 p){p=fract(p*vec2(443.897,441.423));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+ void main(){vec3 s=texture2D(t,vUv,bias).rgb;vec3 tr=(s-mS)/sS*sT+mT;vec3 c=mix(s,tr,cA)+vL*lA;
+ vec2 px=floor(vP*res);c+=(h(px+seed)+h(px*1.7+seed*3.1)-1.)*grain;
+ gl_FragColor=vec4(clamp(c,0.,1.),smoothstep(0.,1.,vA)*op);}`);
+function tex(mip){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);return t}
+const bgTex=tex(false),srcTex=tex(true);
+const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const ibBase=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibBase);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,TRI_BASE,gl.STATIC_DRAW);
+const ibRE=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibRE);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,TRI_RE,gl.STATIC_DRAW);
+const ibLE=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibLE);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,TRI_LE,gl.STATIC_DRAW);
+const bPos=gl.createBuffer(),bUv=gl.createBuffer(),bA=gl.createBuffer(),bL=gl.createBuffer();
+const U={};for(const n of['t','mS','sS','mT','sT','cA','lA','op','bias','grain','seed','res'])U[n]=gl.getUniformLocation(fP,n);
+const A={pos:gl.getAttribLocation(fP,'aPos'),uv:gl.getAttribLocation(fP,'aUv'),a:gl.getAttribLocation(fP,'aA'),l:gl.getAttribLocation(fP,'aL')};
+function attr(buf,loc,size,data){gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0);}
+function upload(t,img,mip){gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);if(mip)gl.generateMipmap(gl.TEXTURE_2D);}
+
+const out=$('out'),octx=out.getContext('2d');
+const frame=document.createElement('canvas'),fctx=frame.getContext('2d',{willReadFrequently:true});
+let W=0,H=0;
+function sizeTo(w,h){W=w;H=h;for(const c of[out,glc,frame]){c.width=W;c.height=H}}
+
+// ---------- your face ----------
+let src=null; // {uv, p3 (pixel-space 3D landmarks of the face crop), stats, size}
+const TEX=1024;
+$('srcFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    status('Reading photo…');
+    const img=await loadImg(f);const c=document.createElement('canvas'),k=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight));
+    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    if(!fmReady){status('Still loading face AI, one moment…');await waitReady();}
+    status('Finding your face…');ck('src','busy','Finding your face…');
+    const faces=await locateFaces(c,c.width,c.height,[],true);
+    if(!faces.length){src=null;$('srcTag').innerHTML='<span class="tag bad">No face found — try a clearer, front-facing photo</span>';ck('src','bad','No face in photo');status('No face found in your photo. Use a clear, front-facing photo.');updateButtons();return;}
+    const F=faces[0],b=bbox(F.xy,c.width,c.height);
+    // crop the face into a square power-of-two texture so it can be mip-mapped (sharpness matching)
+    const side=Math.max(b.w,b.h)*1.3,x0=b.x+b.w/2-side/2,y0=b.y+b.h/2-side/2;
+    const crop=document.createElement('canvas');crop.width=crop.height=TEX;const cx=crop.getContext('2d');cx.imageSmoothingQuality='high';
+    cx.drawImage(c,x0,y0,side,side,0,0,TEX,TEX);
+    const uv=new Float32Array(N*2),p3=new Float32Array(N*3);
+    for(let i=0;i<N;i++){const X=F.xy[2*i]*c.width,Y=F.xy[2*i+1]*c.height;uv[2*i]=(X-x0)/side;uv[2*i+1]=(Y-y0)/side;p3[3*i]=X;p3[3*i+1]=Y;p3[3*i+2]=F.z[i]*c.width;}
+    src={photo:c,xy:F.xy,uv,p3,stats:sampleFace(crop,uv,TEX,TEX),size:Math.max(b.w,b.h),openR:eyeOpen(uv,1,1,159,145,33,133),openL:eyeOpen(uv,1,1,386,374,263,362)};upload(srcTex,crop,true);
+    const th=document.createElement('canvas');th.width=th.height=220;th.getContext('2d').drawImage(crop,0,0,220,220);
+    $('srcInner').innerHTML='<div class="thumbs"></div>';$('srcInner').firstChild.appendChild(th);
+    $('srcTag').innerHTML='<span class="tag ok">✓ Face detected</span>';ck('src','ok','Your face found');status(tgt?'Updating preview…':'Your face is ready. Now upload a target video or photo.');
+    if(AI.st.ready){ck('src','busy','Reading your identity…');await AI.setSource(c,F.xy,c.width,c.height);ck('src','ok','Your face found');}
+    updateButtons();refresh();
+  }catch(err){ck('src','bad','Photo failed');status('Could not read that photo: '+(err.message||err));}
+});
+function loadImg(f){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('unsupported image format (try JPG or PNG)'));i.src=URL.createObjectURL(f)})}
+function waitReady(){return new Promise(r=>{const t=setInterval(()=>{if(fmReady){clearInterval(t);r()}},100)})}
+function waitEvent(el,ev,ms){return new Promise((res,rej)=>{const t=setTimeout(()=>{el.removeEventListener(ev,h);rej(new Error('timeout'))},ms);const h=()=>{clearTimeout(t);el.removeEventListener(ev,h);res()};el.addEventListener(ev,h)})}
+
+// ---------- target ----------
+const video=$('raw');let tgt=null;
+$('tgtFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;stopPlay();
+  $('dlRow').style.display='none';tgt=null;swapOn=false;ck('face','','Face in video');ck('tgt','busy','Loading '+(f.name||'file')+'…');updateButtons();
+  const isImg=f.type.startsWith('image/')||/\.(jpe?g|png|webp|heic|gif)$/i.test(f.name);
+  try{
+    if(isImg){status('Reading photo…');const img=await loadImg(f);tgt={type:'image',file:f,img};
+      $('tgtInner').innerHTML='';const p=img.cloneNode();p.style.maxHeight='200px';$('tgtInner').appendChild(p);
+      $('tgtTag').innerHTML='<span class="tag">Photo · '+img.naturalWidth+'×'+img.naturalHeight+'</span>';ck('tgt','ok','Target photo loaded');}
+    else{
+      status('Loading video… ('+(f.size/1048576).toFixed(1)+' MB)');
+      await loadVideo(URL.createObjectURL(f));
+      tgt={type:'video',file:f};
+      $('tgtInner').innerHTML='';const th=document.createElement('canvas');th.width=320;th.height=Math.round(320*video.videoHeight/video.videoWidth);
+      th.style.cssText='max-width:100%;max-height:200px;border-radius:8px';th.getContext('2d').drawImage(video,0,0,th.width,th.height);$('tgtInner').appendChild(th);
+      $('tgtTag').innerHTML='<span class="tag ok">✓ Video · '+video.duration.toFixed(1)+'s · '+video.videoWidth+'×'+video.videoHeight+'</span>';ck('tgt','ok','Video loaded ('+video.duration.toFixed(1)+'s)');}
+    await setupTarget();
+  }catch(err){tgt=null;ck('tgt','bad','Could not open file');$('tgtTag').innerHTML='<span class="tag bad">'+(err.message||err)+'</span>';status('That file could not be opened. Try an MP4 or MOV video, or a JPG/PNG photo.');updateButtons();}
+});
+// iPhone Safari only decodes a video after play() — so load it muted, nudge it, and wait for a real frame
+async function loadVideo(url){
+  video.pause();video.muted=true;video.playsInline=true;video.preload='auto';video.src=url;video.load();
+  try{await waitEvent(video,'loadedmetadata',20000)}catch(e){throw new Error('This video format isn’t supported by your browser')}
+  if(video.readyState<2){try{await video.play();await new Promise(r=>setTimeout(r,120));video.pause()}catch(e){}}
+  if(video.readyState<2){try{await waitEvent(video,'loadeddata',8000)}catch(e){}}
+  if(!video.videoWidth)throw new Error('Could not read video frames');
+  await seek(Math.min(0.05,video.duration/2));
+}
+async function setupTarget(){
+  if(!tgt)return;
+  const w0=tgt.type==='video'?video.videoWidth:tgt.img.naturalWidth,h0=tgt.type==='video'?video.videoHeight:tgt.img.naturalHeight;
+  let k=1;if(S.res&&tgt.type==='video')k=Math.min(1,S.res/Math.min(w0,h0));if(tgt.type==='image')k=Math.min(1,2400/Math.max(w0,h0));
+  sizeTo(Math.round(w0*k/2)*2,Math.round(h0*k/2)*2);
+  $('empty').style.display='none';out.style.display='block';
+  $('scrub').style.display=tgt.type==='video'?'block':'none';$('scrub').value=0;
+  updateButtons();
+  showFrameOnly();
+  if(!src){status('Target ready. Now upload your face photo.');return;}
+  if(swapOn)refresh();else status('Ready — press ✨ Swap face.');
+}
+
+// ---------- per-frame processing ----------
+let tracks=[];
+function resetTracks(){tracks=[]}
+function smoothFaces(faces){
+  const k=S.smooth,next=[];
+  for(const f of faces){const b=bbox(f.xy,1,1);let best=null,bd=0.08;
+    for(const t of tracks){const d=Math.hypot(t.cx-b.cx,t.cy-b.cy);if(d<bd){bd=d;best=t}}
+    if(best){tracks.splice(tracks.indexOf(best),1);const kk=k*Math.max(0,1-bd*25);
+      for(let i=0;i<N*2;i++)best.xy[i]=best.xy[i]*kk+f.xy[i]*(1-kk);for(let i=0;i<N;i++)best.z[i]=best.z[i]*kk+f.z[i]*(1-kk);
+      next.push({xy:best.xy,z:best.z,cx:b.cx,cy:b.cy,size:Math.max(b.w*W,b.h*H),st:best.st});}
+    else next.push({xy:f.xy.slice(),z:f.z.slice(),cx:b.cx,cy:b.cy,size:Math.max(b.w*W,b.h*H),st:null});}
+  tracks=next;return next;
+}
+let busy=false,frameNo=0;
+// Two-stage detection: find rough face boxes, then re-run the landmark model on a zoomed crop of each face.
+// This keeps landmarks locked on small or distant faces and removes false "ghost" detections.
+const zc=document.createElement('canvas');zc.width=zc.height=384;const zx=zc.getContext('2d');
+async function refineAt(img,Wc,Hc,c){
+  const sz=Math.max(24,c.size*2.1),x0=c.cx-sz/2,y0=c.cy-sz/2;
+  zx.fillStyle='#000';zx.fillRect(0,0,384,384);zx.drawImage(img,x0,y0,sz,sz,0,0,384,384);
+  const f=await detect(zc,true);if(!f.length)return null;
+  let best=null,bd=1e9;for(const x of f){const b=bbox(x.xy,1,1),d=Math.hypot(b.cx-.5,b.cy-.5);if(d<bd){bd=d;best=x}}
+  if(bd>0.3)return null;
+  const xy=new Float32Array(N*2),z=new Float32Array(N);
+  for(let i=0;i<N;i++){xy[2*i]=(x0+best.xy[2*i]*sz)/Wc;xy[2*i+1]=(y0+best.xy[2*i+1]*sz)/Hc;z[i]=best.z[i]*sz/Wc}
+  return{xy,z};
+}
+async function locateFaces(img,Wc,Hc,cands,full){
+  cands=cands.slice();
+  if(full){
+    const boxes=f=>f.map(x=>{const b=bbox(x.xy,Wc,Hc);return{cx:b.x+b.w/2,cy:b.y+b.h/2,size:Math.max(b.w,b.h)}});
+    let found=boxes(await detect(img,true));
+    if(!found.length){ // small faces: look again in zoomed overlapping tiles
+      const t=Math.min(Wc,Hc)*0.62;
+      for(const [fx,fy] of [[0,0],[1,0],[0,1],[1,1],[.5,.5]]){const x0=(Wc-t)*fx,y0=(Hc-t)*fy;
+        zx.fillStyle='#000';zx.fillRect(0,0,384,384);zx.drawImage(img,x0,y0,t,t,0,0,384,384);
+        for(const x of await detect(zc,true)){const b=bbox(x.xy,t,t);found.push({cx:x0+b.x+b.w/2,cy:y0+b.y+b.h/2,size:Math.max(b.w,b.h)})}}
+    }
+    cands.push(...found);
+  }
+  const out=[];for(const c of cands){const r=await refineAt(img,Wc,Hc,c);if(r)out.push(r)}
+  return dedupe(out);
+}
+async function processFrame(source,isStatic){
+  if(!W)return;if(!src){fctx.drawImage(source,0,0,W,H);octx.drawImage(frame,0,0);return}busy=true;
+  try{
+    fctx.drawImage(source,0,0,W,H);
+    if(!swapOn||showOrig){octx.drawImage(frame,0,0);return;}
+    if(isStatic)resetTracks();
+    let faces=await locateFaces(frame,W,H,tracks.map(t=>({cx:t.cx*W,cy:t.cy*H,size:t.size})),isStatic||!tracks.length||frameNo%24===0);
+    if(S.which==='largest'&&faces.length>1)faces=[faces[0]];
+    const tr=smoothFaces(faces);
+    if(S.ai&&AI.st.ready&&AI.st.srcEmbedding)await renderAI(tr);else render(tr);
+    ck('face',faces.length?'ok':'',faces.length?(faces.length+' face'+(faces.length>1?'s':'')+' swapped'):'No face in this frame');
+  }finally{busy=false}
+}
+function render(tr){
+  frameNo++;
+  gl.viewport(0,0,W,H);gl.disable(gl.BLEND);
+  upload(bgTex,frame,false);gl.useProgram(bgP);gl.bindBuffer(gl.ARRAY_BUFFER,quad);const pl=gl.getAttribLocation(bgP,'p');
+  gl.enableVertexAttribArray(pl);gl.vertexAttribPointer(pl,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(pl);
+  gl.useProgram(fP);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,srcTex);gl.uniform1i(U.t,0);gl.uniform2f(U.res,W,H);
+  const ss=src.stats,alpha=new Float32Array(N);
+  for(let i=0;i<N;i++)alpha[i]=Math.min(1,RING[i]/S.feather);
+  for(const f of tr){
+    const ts=sampleFace(frame,f.xy,W,H);
+    if(f.st){const a=0.6;for(let i=0;i<N*3;i++)f.st.cols[i]=f.st.cols[i]*a+ts.cols[i]*(1-a);for(let c=0;c<3;c++){f.st.mean[c]=f.st.mean[c]*a+ts.mean[c]*(1-a);f.st.std[c]=f.st.std[c]*a+ts.std[c]*(1-a)}f.st.hf=f.st.hf*a+ts.hf*(1-a);f.st.px=ts.px}
+    else f.st=ts;
+    const st=f.st,L=new Float32Array(N*3);
+    for(let i=0;i<N;i++)for(let c=0;c<3;c++){const s=ss.cols[i*3+c],trn=(s-ss.mean[c])/ss.std[c]*st.std[c]+st.mean[c];L[i*3+c]=st.cols[i*3+c]-(S.color*trn+(1-S.color)*s);}
+    // face shape: pull inner vertices toward your own proportions, aligned in 3D to their head pose
+    const pos=new Float32Array(N*2);
+    if(S.shape>0){const T3=new Float32Array(N*3);for(let i=0;i<N;i++){T3[3*i]=f.xy[2*i]*W;T3[3*i+1]=f.xy[2*i+1]*H;T3[3*i+2]=f.z[i]*W}
+      const map=similarity(src.p3,T3,ALIGN_W);
+      for(let i=0;i<N;i++){const q=map([src.p3[3*i],src.p3[3*i+1],src.p3[3*i+2]]),w=S.shape*SHAPE_W[i];
+        pos[2*i]=(T3[3*i]+(q[0]-T3[3*i])*w)/W;pos[2*i+1]=(T3[3*i+1]+(q[1]-T3[3*i+1])*w)/H;}}
+    else pos.set(f.xy);
+    // sharpness: blur your photo down to the video's real detail level (mip bias), then add matching grain
+    // both detail measures are taken at the same face-relative scale, so their ratio says how much softer the video is
+    const extra=Math.log2(Math.max(1e-3,ss.hf)/Math.max(1e-3,st.hf));
+    gl.uniform1f(U.bias,S.soft*Math.max(0,Math.min(1.5,extra*0.6)));
+    gl.uniform1f(U.grain,S.grain*Math.min(0.06,st.hf*0.35));gl.uniform1f(U.seed,(frameNo*7.13)%101);
+    gl.uniform3fv(U.mS,ss.mean);gl.uniform3fv(U.sS,ss.std);gl.uniform3fv(U.mT,st.mean);gl.uniform3fv(U.sT,st.std);
+    gl.uniform1f(U.cA,S.color);gl.uniform1f(U.lA,S.light);gl.uniform1f(U.op,S.opacity);
+    attr(bPos,A.pos,2,pos);attr(bUv,A.uv,2,src.uv);attr(bA,A.a,1,alpha);attr(bL,A.l,3,L);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibBase);gl.drawElements(gl.TRIANGLES,TRI_BASE.length,gl.UNSIGNED_SHORT,0);
+    if(S.eyes){ // your eyes, faded out whenever their eye closes (blink, squint) so the real eyelid motion shows
+      for(const [ib,cnt,up,lo,a,b,so] of [[ibRE,TRI_RE.length,159,145,33,133,src.openR],[ibLE,TRI_LE.length,386,374,263,362,src.openL]]){
+        const r=eyeOpen(f.xy,W,H,up,lo,a,b)/Math.max(0.05,so),fade=Math.max(0,Math.min(1,(r-0.4)/0.35));
+        if(fade<=0.01)continue;gl.uniform1f(U.op,S.opacity*fade);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.drawElements(gl.TRIANGLES,cnt,gl.UNSIGNED_SHORT,0);}
+    }
+  }
+  for(const l of Object.values(A))gl.disableVertexAttribArray(l);
+  octx.drawImage(glc,0,0);
+  if(S.wm){const fs=Math.max(12,Math.round(Math.min(W,H)*0.028));octx.font=`600 ${fs}px -apple-system,Segoe UI,sans-serif`;octx.textAlign='right';octx.textBaseline='bottom';
+    octx.fillStyle='rgba(0,0,0,.45)';octx.fillText('AI face swap',W-fs*0.6+1,H-fs*0.5+1);octx.fillStyle='rgba(255,255,255,.8)';octx.fillText('AI face swap',W-fs*0.6,H-fs*0.5);}
+  lastFaces=tr.length;
+}
+let lastFaces=0;
+function drawWM(){if(S.wm){const fs=Math.max(12,Math.round(Math.min(W,H)*0.028));octx.font=`600 ${fs}px -apple-system,Segoe UI,sans-serif`;octx.textAlign='right';octx.textBaseline='bottom';
+    octx.fillStyle='rgba(0,0,0,.45)';octx.fillText('AI face swap',W-fs*0.6+1,H-fs*0.5+1);octx.fillStyle='rgba(255,255,255,.8)';octx.fillText('AI face swap',W-fs*0.6,H-fs*0.5);}}
+async function renderAI(tr){
+  octx.setTransform(1,0,0,1,0,0);octx.drawImage(frame,0,0);
+  for(const f of tr)await AI.swapFace(octx,frame,f.xy,W,H,{enhance:S.enh?0.8:0,blur:0.3,ring:MESH.O,opacity:S.opacity});
+  drawWM();lastFaces=tr.length;
+}
+function showFrameOnly(){if(!W||!tgt)return;fctx.drawImage(tgt.type==='video'?video:tgt.img,0,0,W,H);octx.drawImage(frame,0,0);}
+async function refresh(){
+  if(!tgt||!W||busy)return;if(!src||!swapOn){showFrameOnly();if(src&&tgt&&!swapOn)status('Ready — press ✨ Swap face.');return}
+  try{
+    if(tgt.type==='image'){await processFrame(tgt.img,true);status(lastFaces?`Swapped ${lastFaces} face${lastFaces>1?'s':''}. Tap Save photo.`:'No face found in the target photo.');}
+    else{await processFrame(video,true);status(lastFaces?'Preview ready. Press Play preview, or Export MP4.':'No face in this frame — drag the slider or press play to check other parts.');}
+  }catch(e){status('Preview error: '+(e.message||e))}
+}
+
+// ---------- AI engine ----------
+$('aiLoad').onclick=async()=>{
+  const b=$('aiLoad');b.disabled=true;$('aiProgRow').style.display='flex';
+  try{
+    const ep=await AI.start({model:$('aiModel').value,enhance:$('aiEnh').checked},(t,p)=>{$('aiProgTxt').textContent=t;$('aiProg').style.width=(p*100).toFixed(1)+'%';});
+    if(src){$('aiProgTxt').textContent='Reading your identity…';await AI.setSource(src.photo,src.xy,src.photo.width,src.photo.height);}
+    $('useAI').disabled=false;$('useAI').checked=true;readSettings();
+    $('aiProgTxt').textContent=ep==='webgpu'?'✓ AI engine ready (GPU accelerated)':'✓ AI engine ready — no GPU access in this browser, so it will be slow (several seconds per frame)';
+    b.textContent='↻ Reload AI engine (after changing model)';
+    if(swapOn&&!playing&&!exporting)refresh();
+  }catch(e){console.error(e);$('aiProgTxt').textContent='✕ '+(e.message||e);}
+  b.disabled=false;
+};
+$('useAI').addEventListener('change',()=>{readSettings();if(!playing&&!exporting)refresh();});
+$('aiModel').addEventListener('change',()=>{if(AI.st.ready)$('aiProgTxt').textContent='Press Reload to switch model.'});
+
+// ---------- swap button ----------
+$('swapBtn').onclick=async()=>{
+  if(!src||!tgt)return;
+  if(swapOn){swapOn=false;stopPlay();showFrameOnly();updateButtons();ck('face','','Face in video');status('Swap turned off. Press ✨ Swap face to turn it back on.');return;}
+  swapOn=true;showOrig=false;$('cmpBtn').textContent='👁 Show original';updateButtons();ck('face','busy','Looking for a face…');status('Swapping…');
+  try{
+    if(tgt.type==='image'){await processFrame(tgt.img,true);}
+    else{
+      await processFrame(video,true);
+      if(!lastFaces){
+        const n=Math.min(40,Math.max(4,Math.ceil(video.duration*2)));
+        for(let i=0;i<n&&!lastFaces;i++){const t=video.duration*i/n;ck('face','busy','Scanning video… '+Math.round(i/n*100)+'%');await seek(t);await processFrame(video,true);$('scrub').value=t/video.duration*1000;}
+      }
+    }
+    if(lastFaces)status(tgt.type==='image'?'Done! Tap Save photo.':'Face swapped! Press ▶ Play preview to watch, or ⬇ Export MP4 to save the whole video.');
+    else{ck('face','bad','No face found');status('Could not find a face in the target. Faces need to be reasonably large and facing the camera.');}
+  }catch(e){ck('face','bad','Swap failed');status('Swap failed: '+(e.message||e));swapOn=false;}
+  updateButtons();
+};
+$('cmpBtn').onclick=async()=>{showOrig=!showOrig;$('cmpBtn').textContent=showOrig?'👁 Show swap':'👁 Show original';if(!playing){try{await processFrame(tgt.type==='video'?video:tgt.img,true)}catch(e){}}};
+
+// ---------- seeking / scrub ----------
+function seek(t){return new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;video.removeEventListener('seeked',on);r()}};
+  const on=()=>{if(video.requestVideoFrameCallback){video.requestVideoFrameCallback(()=>fin());setTimeout(fin,150)}else setTimeout(fin,30)};
+  video.addEventListener('seeked',on);setTimeout(fin,3000);video.currentTime=Math.min(Math.max(0,t),Math.max(0,video.duration-0.001));});}
+$('scrub').addEventListener('input',async e=>{if(!tgt||tgt.type!=='video'||exporting||exportingLive)return;stopPlay();await seek(e.target.value/1000*video.duration);if(!busy)refresh();});
+
+// ---------- live preview ----------
+let playing=false;
+function stopPlay(){if(playing){playing=false;video.pause();$('playBtn').textContent='▶ Play preview';}}
+$('playBtn').onclick=()=>{if(!tgt||tgt.type!=='video')return;if(playing){stopPlay();return}
+  if(video.ended||video.currentTime>=video.duration-0.05)video.currentTime=0;
+  playing=true;$('playBtn').textContent='❚❚ Pause';resetTracks();video.muted=false;
+  video.play().catch(()=>{video.muted=true;return video.play()}).catch(e=>{stopPlay();status('Could not play: '+e.message)});loop();};
+function loop(){if(!playing)return;
+  const next=()=>{if(!playing)return;video.requestVideoFrameCallback?video.requestVideoFrameCallback(tick):requestAnimationFrame(tick)};
+  const tick=async()=>{if(!playing)return;if(!busy){try{await processFrame(video,false)}catch(e){status('Preview error: '+(e.message||e))}$('scrub').value=video.currentTime/video.duration*1000;}
+    if(video.ended){stopPlay();return}next();};
+  next();}
+
+// ---- export: frame-perfect MP4 (WebCodecs) ----
+let exporting=false,exportingLive=false,cancelled=false;
+$('cancelBtn').onclick=()=>{cancelled=true};
+function showProg(on){$('progRow').style.display=on?'flex':'none';$('cancelBtn').style.display=on?'inline-flex':'none';updateButtons();}
+function setProg(p,t){$('prog').style.width=(p*100).toFixed(1)+'%';$('progTxt').textContent=t;}
+async function pickVideoCodec(){
+  for(const codec of['avc1.640033','avc1.4d0033','avc1.42e033','avc1.42001f']){
+    const cfg={codec,width:W,height:H,bitrate:Math.round(W*H*S.fps*0.12),framerate:S.fps,avc:{format:'avc'}};
+    try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported)return cfg}catch(e){}}
+  return null;}
+async function decodeAudio(f){try{const ab=await f.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;let ac;try{ac=new AC({sampleRate:48000})}catch(e){ac=new AC()}
+  const b=await new Promise((res,rej)=>{const p=ac.decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});ac.close&&ac.close();return b}catch(e){return null}}
+$('exportBtn').onclick=async()=>{
+  if(!src||!tgt)return;
+  if(tgt.type==='image'){await refresh();out.toBlob(b=>offer(b,'faceflip.png'),'image/png');return;}
+  if(!('VideoEncoder' in window)){status('This browser can’t export MP4 directly — using Live record instead.');return liveRecord();}
+  stopPlay();exporting=true;cancelled=false;showProg(true);$('dlRow').style.display='none';
+  try{
+    const vcfg=await pickVideoCodec();if(!vcfg)throw new Error('No H.264 encoder available — try Live record.');
+    setProg(0,'Preparing audio…');
+    let abuf=null,acfg=null;
+    if('AudioEncoder' in window){abuf=await decodeAudio(tgt.file);
+      if(abuf){for(const [codec,mux] of [['mp4a.40.2','aac'],['opus','opus']]){const c={codec,sampleRate:abuf.sampleRate,numberOfChannels:Math.min(2,abuf.numberOfChannels),bitrate:128000};
+          try{if((await AudioEncoder.isConfigSupported(c)).supported){acfg=c;acfg.mux=mux;break}}catch(e){}}}}
+    const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H,frameRate:S.fps},
+      audio:acfg?{codec:acfg.mux,numberOfChannels:acfg.numberOfChannels,sampleRate:acfg.sampleRate}:undefined,fastStart:'in-memory',firstTimestampBehavior:'offset'});
+    let encErr=null;
+    const venc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>encErr=e});venc.configure(vcfg);
+    const total=Math.max(1,Math.floor(video.duration*S.fps)),t0=performance.now();resetTracks();
+    for(let i=0;i<total;i++){
+      if(cancelled)throw new Error('cancelled');if(encErr)throw encErr;
+      await seek(i/S.fps+0.0005);await processFrame(video,false);
+      const vf=new VideoFrame(out,{timestamp:Math.round(i*1e6/S.fps),duration:Math.round(1e6/S.fps)});
+      venc.encode(vf,{keyFrame:i%(S.fps*2)===0});vf.close();
+      while(venc.encodeQueueSize>3)await new Promise(r=>setTimeout(r,5));
+      const el=(performance.now()-t0)/1000,eta=el/(i+1)*(total-i-1);
+      setProg((i+1)/total,`Frame ${i+1}/${total} · ~${Math.ceil(eta)}s left`);$('scrub').value=i/total*1000;
+    }
+    await venc.flush();venc.close();
+    if(acfg){setProg(1,'Encoding sound…');const aenc=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>encErr=e});const {mux,...ac}=acfg;aenc.configure(ac);
+      const CH=acfg.numberOfChannels,sr=abuf.sampleRate,len=Math.min(abuf.length,Math.round(total/S.fps*sr)),step=4096;
+      for(let o=0;o<len;o+=step){const n=Math.min(step,len-o),d=new Float32Array(n*CH);for(let c=0;c<CH;c++)d.set(abuf.getChannelData(c).subarray(o,o+n),c*n);
+        const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:CH,timestamp:Math.round(o/sr*1e6),data:d});aenc.encode(ad);ad.close();}
+      await aenc.flush();aenc.close();}
+    muxer.finalize();
+    offer(new Blob([muxer.target.buffer],{type:'video/mp4'}),'faceflip.mp4');
+    status(acfg?'Done! Your MP4 is ready.':'Done! (This browser couldn’t add sound to the MP4 — use Live record if you need audio.)');
+  }catch(e){status(e.message==='cancelled'?'Export cancelled.':'Export failed: '+e.message);}
+  finally{exporting=false;showProg(false);}
+};
+
+// ---- export: live record (real time, keeps sound) ----
+let audioNodes=null;
+async function liveRecord(){
+  if(!src||!tgt||tgt.type!=='video')return;
+  stopPlay();exportingLive=true;cancelled=false;showProg(true);$('dlRow').style.display='none';
+  try{
+    const stream=out.captureStream(S.fps);
+    try{if(!audioNodes){const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();const s=ac.createMediaElementSource(video);const d=ac.createMediaStreamDestination();s.connect(d);s.connect(ac.destination);audioNodes={ac,d}}
+      await audioNodes.ac.resume();audioNodes.d.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}catch(e){}
+    const mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:8e6}:{});const parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+    const stopped=new Promise(r=>rec.onstop=r);
+    await seek(0);resetTracks();await processFrame(video,false);rec.start(250);video.muted=false;await video.play().catch(()=>{video.muted=true;return video.play()});
+    while(!video.ended&&!cancelled){if(!busy){await processFrame(video,false)}else await new Promise(r=>requestAnimationFrame(r));
+      setProg(video.currentTime/video.duration,`Recording ${video.currentTime.toFixed(1)}s / ${video.duration.toFixed(1)}s`);}
+    video.pause();rec.stop();await stopped;
+    if(cancelled)throw new Error('cancelled');
+    const type=rec.mimeType||mime||'video/webm';offer(new Blob(parts,{type}),'faceflip.'+(type.includes('mp4')?'mp4':'webm'));
+    status('Done! Recorded with sound.');
+  }catch(e){status(e.message==='cancelled'?'Recording cancelled.':'Recording failed: '+e.message);}
+  finally{exportingLive=false;showProg(false);}
+}
+$('liveBtn').onclick=liveRecord;
+
+let dlNS;const dlReady=(async()=>{try{dlNS=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){dlNS=null}})();
+function offer(blob,name){const row=$('dlRow');row.innerHTML='';const label='⬇ Save '+name+' ('+(blob.size/1048576).toFixed(1)+' MB)',green='linear-gradient(135deg,#059669,#047857)';
+  if(dlNS){const b=document.createElement('button');b.textContent=label;b.style.background=green;
+    b.onclick=()=>dlNS.save({filename:name,data:blob}).then(()=>status('Saved '+name+'.')).catch(e=>status(e&&e.code==='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||e)));row.appendChild(b);}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.className='btn';a.style.background=green;a.textContent=label;row.appendChild(a);
+    try{const file=new File([blob],name,{type:blob.type});if(navigator.canShare&&navigator.canShare({files:[file]})){const b=document.createElement('button');b.textContent='↗ Share';b.onclick=()=>navigator.share({files:[file]}).catch(()=>{});row.appendChild(b);}}catch(e){}}
+  row.style.display='flex';}
+
+function updateButtons(){const base=fmReady&&src&&tgt&&!exporting&&!exportingLive,ready=base&&swapOn,isV=tgt&&tgt.type==='video';
+  $('swapBtn').disabled=!base;$('swapBtn').textContent=swapOn?'✓ Face swapped — tap to turn off':'✨ Swap face';$('swapBtn').classList.toggle('on',!!swapOn);
+  $('cmpBtn').disabled=!ready;$('playBtn').disabled=!ready||!isV;$('liveBtn').disabled=!ready||!isV;$('exportBtn').disabled=!ready;
+  $('exportBtn').textContent=isV?'⬇ Export MP4':'⬇ Save photo';$('liveBtn').style.display=tgt&&!isV?'none':'';$('playBtn').style.display=tgt&&!isV?'none':'';}
+</script>
+</body>
+</html>
